@@ -1,0 +1,4 @@
+warehouse,family,scenario,assignment,start_x,start_y,goal_x,goal_y,trials,algorithm,status,path_moves,nodes_expanded,median_runtime_ms,peak_python_bytes
+warehouse-20-40-10-2-2,even,25,100,72,61,69,145,11,BFS,Solved,89,10281,20.553700,940352
+warehouse-20-40-10-2-2,even,25,100,72,61,69,145,11,Dijkstra,Solved,89,10281,30.519900,1239712
+warehouse-20-40-10-2-2,even,25,100,72,61,69,145,11,A*,Solved,89,259,0.924600,50464

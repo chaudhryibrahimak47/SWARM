@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1859 846">
+  <style>
+    .trail { fill: none; stroke-linecap: round; animation: travel 5.4s linear infinite; }
+    .aura { stroke: #00d9ff; stroke-width: 19; opacity: .68; }
+    .core { stroke: #efffff; stroke-width: 6; }
+    .launch { stroke-dasharray: 72 928; }
+    .return { stroke-dasharray: 58 942; animation-delay: -2.7s; }
+    .beacon { fill: none; stroke: #8ff6ff; stroke-width: 4; animation: signal 3.4s ease-out infinite; }
+    .beacon:last-child { animation-delay: -1.5s; }
+    @keyframes travel { from { stroke-dashoffset: 74; } to { stroke-dashoffset: -926; } }
+    @keyframes signal { 0% { opacity: .86; r: 7; } 63%, 100% { opacity: 0; r: 30; } }
+    @media (prefers-reduced-motion: reduce) { .trail, .beacon { display: none; } }
+  </style>
+  <defs>
+    <!-- The paths trace the illuminated aisles in warehouse-hero.jpg. -->
+    <path id="launch" pathLength="1000"
+          d="M922 532 C835 560 696 595 728 636 C755 672 871 730 961 720 C1092 716 1169 614 1298 614"/>
+    <path id="return" pathLength="1000"
+          d="M1645 542 C1788 557 1761 593 1694 625 C1630 657 1581 711 1501 704 C1476 704 1450 697 1431 687"/>
+  </defs>
+  <use href="#launch" class="trail launch aura"/>
+  <use href="#launch" class="trail launch core"/>
+  <use href="#return" class="trail return aura"/>
+  <use href="#return" class="trail return core"/>
+  <circle class="beacon" cx="1397" cy="641" r="7"/>
+  <circle class="beacon" cx="1414" cy="400" r="7"/>
+</svg>

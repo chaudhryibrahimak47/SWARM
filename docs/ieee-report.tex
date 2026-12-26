@@ -1,0 +1,87 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{url}
+\graphicspath{{../results/figures/}{results/figures/}}
+
+\title{SWARM: Comparative Analysis of Multi-Agent Pathfinding and Collision Avoidance in Automated Warehouses}
+\author{\IEEEauthorblockN{Student Name}
+\IEEEauthorblockA{Air University, Islamabad, Pakistan}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+SWARM is a warehouse simulation and benchmarking system for grid-based multi-agent pathfinding. It compares fixed, shortest-first, longest-first, and congestion-aware priority orders using Space-Time A* and evaluates Conflict-Based Search on small instances. The congestion score combines static distance, route overlap, low-degree aisle cells, and predicted conflicts. Across 656 repeated priority-planning trials, shortest-first solved 142 of 164 attempts and congestion-aware solved 104 of 164 under a common 0.45-second budget. Among 104 trials solved by all four priorities, congestion-aware improved on the fixed-order cost in four, tied in 70, and increased the cost in 30. A separate suite of 60 small-instance trials tested all four priorities and CBS. The findings demonstrate the effect of planning order and the limitations of tuning a heuristic on a small set of warehouse workloads.
+\end{abstract}
+
+\begin{IEEEkeywords}
+multi-agent pathfinding, automated warehouse, space-time search, congestion, conflict-based search
+\end{IEEEkeywords}
+
+\section{Introduction}
+Warehouse robots share narrow aisles and may obstruct one another even when every start--goal pair is individually reachable. We ask how priorities affect feasibility within a fixed search budget, whether preliminary overlap and bottleneck information improve a sequential planner, and how priority methods compare against a bounded optimal search on small instances. SWARM provides a simulator, a validator that checks complete synchronized trajectories, and a reproducible experimental harness.
+
+\section{Model and Related Work}
+Following the terminology in \cite{stern2019}, let $G=(V,E)$ be the four-neighbor warehouse graph, $k$ the number of agents, and $H$ the maximum arrival tick. Each agent $i$ starts at $s_i$, moves to a cardinal neighbor or waits per synchronized tick, and stays at its goal $g_i$ after its first arrival at time $T_i$. Two trajectories conflict if they share a vertex at the same time or exchange positions during a tick. The objective is $\sum_{i=1}^kT_i$. Makespan is $\max_i T_i$. Moving AI source distances use a diagonal movement model and are kept as metadata.
+
+Cooperative search uses predicted occupancy to plan in space and time \cite{silver2005}. CBS instead separates low-level individually optimal searches from a high-level conflict tree \cite{sharon2015}. SWARM compares this design with reservation-based priority orders. Single-agent baselines include BFS, Dijkstra \cite{dijkstra1959}, and Manhattan A* \cite{hart1968}.
+
+\section{Methods}
+The low-level search uses states $(v,t)$ and priority $t+h(v)$, where $h$ is Manhattan distance. Every discovered prefix satisfies its vertex and edge restrictions. The heuristic changes by at most one on a unit move, so it is consistent. A goal is accepted only when its permanent occupancy is legal. At most $(H+1)|V|$ states are searched, with at most $H(|E|+|V|)$ transitions. State and reservation keys use hash tables. A binary heap orders the frontier.
+
+Priority planning reserves each route after it is found. By induction, each insertion preserves conflict freedom with all earlier routes. A single fixed order can block a feasible global solution. The proposed ordering uses
+\begin{equation}
+S_i = w_d D_i + w_o O_i + w_b B_i + w_c C_i,
+\end{equation}
+where $D_i$ is normalized static distance, $O_i$ is normalized overlap with other preliminary routes, $B_i$ is the fraction of cells with graph degree at most two, and $C_i$ is the fraction of ticks associated with a predicted same-cell encounter or edge swap. The default weights are $(1,2,1,2)$. The score changes the order only. Path feasibility is checked by the same reservation planner and the same independent validator across strategies.
+
+CBS branches on a conflicting action for each of its two participating agents, replans only the constrained agent, and orders nodes by sum of costs. At least one branch retains every valid alternative. Each node's sum of independently shortest paths lower-bounds every joint solution consistent with its constraints. A returned plan is therefore optimal within $H$ when search succeeds. If its total cost is at most $H$, any cheaper plan would also fit the horizon. CBS time and memory can grow exponentially with the constraint search.
+
+\section{Experimental Design}
+The reference suite covers four Moving AI warehouses, Random and Even scenarios, populations up to 100, three obstacle densities, and dispersed versus single-gate obstacles. The two congestion conditions share obstacle count and robot endpoints. The two seeds are 17 and 42, and every instance is run twice per planner. The reference horizon is 650 ticks. The separate 2--4 robot CBS suite uses a 35-tick horizon. Both use a 0.45-second planner budget. The planner order rotates across trials. Elapsed time is measured with \texttt{perf\_counter\_ns}. Allocation is measured in a separate \texttt{tracemalloc} pass, with missing values when profiling does not reproduce the result. Solution quality is compared only on matched solved instances.
+
+\section{Results}
+Table~\ref{tab:priority} reports the full reference suite outcomes. At population 100, shortest-first solved 8 of 16 attempts and each other planner reached the deadline on all 16. Under the controlled congestion comparison, every planner solved both scenarios for both seeds and repetitions. The single-gate layout took longer for all four priorities by median elapsed time. In the small suite, all 12 CBS attempts solved and the highest observed high-level expansion count was 357. CBS also matched an exhaustive joint-state solver on 144 ordered two-robot assignments of a $2\times2$ grid. The medium and large fleet data reflect the time budget, Python implementation overhead, and observed traffic on the selected instances.
+
+\begin{table}[htbp]
+\centering
+\caption{Priority-planning outcomes on the reference suite}
+\label{tab:priority}
+\begin{tabular}{lrrr}
+\hline
+Planner & Attempted & Solved & Timed out \\
+\hline
+Fixed order & 164 & 120 & 44 \\
+Shortest first & 164 & 142 & 22 \\
+Longest first & 164 & 104 & 60 \\
+Congestion-aware & 164 & 104 & 60 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{warehouse_scalability.png}
+\caption{Scaling on the smallest and largest warehouses. Runtime includes timed-out attempts. Memory medians use the subset of reproducible profiling runs.}
+\label{fig:scale}
+\end{figure*}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{small_cbs.png}
+\caption{Runtime and matched cost gaps for the small gated floor. The cost comparison uses valid results paired with the same CBS case and repetition.}
+\label{fig:cbs}
+\end{figure*}
+
+\section{Limitations and Conclusion}
+The experiments use two seeds, one machine, one primary budget setting, and point agents on a synchronous floor. The congestion score depends on one chosen static route per robot and a local bottleneck proxy. On this sample, it did not improve success rate compared with shortest-first or fixed order. Additional seeds, deadline sweeps and a measured contribution of each score term would strengthen inference. The main deliverables are the validated planning implementations, an interactive visualization, and reproducible raw records and figures.
+
+\begin{thebibliography}{00}
+\bibitem{stern2019} R. Stern \emph{et al.}, ``Multi-agent pathfinding: Definitions, variants, and benchmarks,'' in \emph{Proc. Symp. Combinatorial Search}, 2019, pp. 151--158.
+\bibitem{silver2005} D. Silver, ``Cooperative pathfinding,'' in \emph{Proc. AIIDE}, 2005, pp. 117--122.
+\bibitem{sharon2015} G. Sharon, R. Stern, A. Felner, and N. R. Sturtevant, ``Conflict-based search for optimal multi-agent pathfinding,'' \emph{Artificial Intelligence}, vol. 219, pp. 40--66, 2015, doi: 10.1016/j.artint.2014.11.006.
+\bibitem{dijkstra1959} E. W. Dijkstra, ``A note on two problems in connexion with graphs,'' \emph{Numerische Mathematik}, vol. 1, pp. 269--271, 1959, doi: 10.1007/BF01386390.
+\bibitem{hart1968} P. E. Hart, N. J. Nilsson, and B. Raphael, ``A formal basis for the heuristic determination of minimum cost paths,'' \emph{IEEE Trans. Syst. Sci. Cybern.}, vol. 4, no. 2, pp. 100--107, 1968, doi: 10.1109/TSSC.1968.300136.
+\end{thebibliography}
+\end{document}

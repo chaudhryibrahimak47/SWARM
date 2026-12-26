@@ -1,0 +1,12 @@
+fixture,planner,status,moves,soc,makespan,waits,vertex,edge,expanded,high_level,paths
+intersection,Independent A*,Conflicting independent paths,4,4,2,0,1,0,6,0,"{1: ((1, 0), (1, 1), (1, 2)), 2: ((0, 1), (1, 1), (2, 1))}"
+intersection,Fixed order,Solved,4,5,3,1,0,0,7,0,"{1: ((1, 0), (1, 1), (1, 2)), 2: ((0, 1), (0, 1), (1, 1), (2, 1))}"
+swap,Independent A*,Conflicting independent paths,2,2,1,0,0,1,4,0,"{1: ((0, 0), (1, 0)), 2: ((1, 0), (0, 0))}"
+swap,Fixed order,Priority order failed,,,,,,,5,0,{}
+swap,Conflict-Based Search,Horizon exhausted,,,,,,,7682,509,{}
+corridor,Independent A*,Conflicting independent paths,5,5,4,0,1,0,7,0,"{1: ((2, 1), (2, 0)), 2: ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0))}"
+corridor,Fixed order,Horizon exhausted,,,,,,,17,0,{}
+corridor,Shortest first,Horizon exhausted,,,,,,,19,0,{}
+corridor,Longest first,Solved,5,7,4,2,0,0,17,0,"{2: ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0)), 1: ((2, 1), (2, 1), (2, 1), (2, 0))}"
+corridor,Congestion-aware,Solved,5,7,4,2,0,0,17,0,"{2: ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0)), 1: ((2, 1), (2, 1), (2, 1), (2, 0))}"
+corridor,Conflict-Based Search,Solved,5,7,4,2,0,0,33,3,"{1: ((2, 1), (2, 1), (2, 1), (2, 0)), 2: ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0))}"

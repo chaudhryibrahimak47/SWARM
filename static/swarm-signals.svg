@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="126 100 1162 690" aria-hidden="true">
+  <!-- Coordinates use the original PNG. Each pulse follows one of its existing dashed links. -->
+  <style>
+    .pulse { fill: #ecffff; stroke: #005bff; stroke-width: 12; opacity: 0; animation: signal 4.5s linear var(--delay) infinite; }
+    .receiver { fill: none; stroke: #2ba6ed; stroke-width: 14; opacity: 0; animation: receive 4.5s ease-out var(--delay) infinite; }
+    .hub, .ring { fill: none; stroke: #0686e4; stroke-width: 13; transform-box: fill-box; transform-origin: center; }
+    .hub { animation: glow 3.4s ease-in-out infinite; }
+    .ring { animation: ring 3.4s ease-out infinite; }
+    @keyframes glow { 0%, 100% { opacity: .28; } 50% { opacity: .80; } }
+    @keyframes ring { 0%, 10% { opacity: 0; transform: scale(1); } 18% { opacity: .82; } 60%, 100% { opacity: 0; transform: scale(1.70); } }
+    @keyframes signal {
+      0%, 8% { opacity: 0; transform: translate(0, 0); }
+      10% { opacity: .95; transform: translate(0, 0); }
+      27% { opacity: .90; transform: translate(var(--dx), var(--dy)); }
+      30%, 39% { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+      42% { opacity: .85; transform: translate(var(--dx), var(--dy)); }
+      58% { opacity: .78; transform: translate(0, 0); }
+      61%, 100% { opacity: 0; transform: translate(0, 0); }
+    }
+    @keyframes receive { 0%, 25%, 45%, 100% { opacity: 0; } 29% { opacity: .64; } }
+    @media (prefers-reduced-motion: reduce) { .pulse, .receiver, .hub, .ring { display: none; animation: none; } }
+  </style>
+  <circle class="hub" cx="704" cy="474" r="98"/>
+  <circle class="ring" cx="704" cy="474" r="79"/>
+  <g style="--delay:0s;--dx:0px;--dy:-67px">
+    <circle class="pulse" cx="706" cy="379" r="12"/>
+    <rect class="receiver" x="604" y="113" width="199" height="197" rx="44"/>
+  </g>
+  <g style="--delay:-.9s;--dx:273px;--dy:-6px">
+    <circle class="pulse" cx="805" cy="464" r="12"/>
+    <rect class="receiver" x="1078" y="360" width="198" height="186" rx="44"/>
+  </g>
+  <g style="--delay:-1.8s;--dx:96px;--dy:75px">
+    <circle class="pulse" cx="778" cy="532" r="12"/>
+    <rect class="receiver" x="852" y="602" width="199" height="185" rx="44"/>
+  </g>
+  <g style="--delay:-2.7s;--dx:-93px;--dy:73px">
+    <circle class="pulse" cx="629" cy="532" r="12"/>
+    <rect class="receiver" x="361" y="601" width="197" height="186" rx="44"/>
+  </g>
+  <g style="--delay:-3.6s;--dx:-275px;--dy:0px">
+    <circle class="pulse" cx="608" cy="461" r="12"/>
+    <rect class="receiver" x="139" y="360" width="195" height="186" rx="44"/>
+  </g>
+</svg>

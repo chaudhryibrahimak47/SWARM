@@ -1,0 +1,14 @@
+/.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+/.coverage
+/htmlcov/
+/.streamlit/secrets.toml
+/tmp/
+~$*.docx
+/.env
+/.env.local
+/dataset/maps/
+/dataset/scenarios_even/
+/dataset/scenarios_random/

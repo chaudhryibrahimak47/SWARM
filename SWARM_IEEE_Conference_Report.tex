@@ -1,0 +1,489 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{iftex}
+\ifXeTeX
+  \usepackage{fontspec}
+  \setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,
+    BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic,Ligatures=TeX]
+  \setmonofont{lmmono10-regular.otf}
+\fi
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{algorithmic}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={SWARM: Multi-Agent Pathfinding in Automated Warehouses},
+  pdfauthor={Chaudhry Ibrahim Asad Khan}}
+\graphicspath{{report_assets/}{results/figures/}}
+
+\newcommand{\soc}{\operatorname{SOC}}
+\newcommand{\ms}{\operatorname{MS}}
+\newcommand{\paths}{\mathcal{P}}
+\newcommand{\states}{N_H}
+\newcommand{\trans}{M_H}
+\newcommand{\lowcost}{A_H}
+\newcommand{\staticcost}{A_s}
+
+\title{SWARM: Comparative Analysis and Optimization of Multi-Agent Pathfinding and Collision Avoidance in Automated Warehouses}
+\author{\IEEEauthorblockN{Chaudhry Ibrahim Asad Khan}
+\IEEEauthorblockA{BS Data Science, Air University, Islamabad, Pakistan\\
+CS-322 Design and Analysis of Algorithms, Group 14\\
+242879@students.au.edu.pk}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+SWARM plans warehouse robot routes on a four-neighbor grid with synchronized moves, waits, and permanent goal occupancy. We present pseudocode, correctness arguments, and time and space bounds for breadth-first search, Dijkstra's algorithm, Manhattan A*, Space-Time A*, sequential prioritized planning, congestion-aware ordering, and Conflict-Based Search (CBS). On two Moving AI assignments all three static solvers found equal optimal costs, and A* accepted fewer states. Across 656 fleet attempts under a 650-tick horizon and 0.45-s deadline, shortest-first solved 142 of 164, fixed solved 120, and longest-first and congestion-aware each solved 104. Of the 104 repetitions solved by all priorities, congestion-aware cost was lower than fixed in four, equal in 70, and higher in 30. CBS solved its 12 attempts in a separate small-fleet suite.
+\end{abstract}
+
+\begin{IEEEkeywords}
+multi-agent pathfinding, automated warehouses, A* search, prioritized planning, conflict-based search, algorithmic complexity
+\end{IEEEkeywords}
+
+\section{Introduction}
+Warehouse shelves and service stations restrict movement to a network of aisles and crossings. Large warehouse systems rely on coordination across many mobile robots \cite{wurman2008}. When several robots share that network, a route selected for one robot affects which transitions are available to the others. A robot that stops on a critical crossing can block a route indefinitely. An experiment that measures only individually shortest routes would miss both that interaction and the cost of resolving it.
+
+SWARM, the Smart Warehouse Algorithm for Robot Mobility, implements route search, coordination, independent validation, replay, and repeatable measurements. The project asks three questions. First, how does Manhattan guidance change search effort relative to a FIFO queue and a heap ordered only by path cost? Second, how do a fixed input order, two distance-based orders, and a congestion-based order affect validated solves and route quality under a shared budget? Third, how does bounded exact search compare with sequential planning on small instances where both can be run on the same inputs?
+
+The study contributes a common occupancy model and validator, analyses tied to the implementation, and an evaluation over benchmark warehouses and controlled layouts. A corridor example shows how priority order determines whether the sequential planner can return a route.
+
+\section{Literature Review and Algorithmic Complexity}
+\subsection{Single-Agent Graph Search}
+Breadth-first search (BFS) explores unweighted graphs by increasing hop distance. Each newly discovered vertex enters a FIFO queue once, which is sufficient to solve unit-cost shortest paths in linear graph-traversal time \cite{clrs2022}. Dijkstra's method extends shortest-path search to nonnegative edge weights by making each extraction of a current minimum-distance record final \cite{dijkstra1959}. Its data structure matters in practice. SWARM uses a binary heap with lazy insertion. An improvement adds a new record, and a stale record is discarded when removed. On the unit-cost warehouse graph it offers the same objective as BFS with different frontier bookkeeping.
+
+Hart, Nilsson, and Raphael's A* method combines path cost and an estimate of remaining cost \cite{hart1968}. Admissibility means the estimate never exceeds the optimal remaining cost. Consistency also ensures that the estimated total cost cannot decrease along a path. Manhattan distance meets these conditions for unit cardinal motion. It gives a useful search direction when a geometric shortcut is plausible, but obstacle detours and ties in the evaluation function can make A* examine much of the reachable component. A heuristic can improve typical effort while leaving its worst-case graph-search bound unchanged.
+
+\subsection{Multi-Agent Coordination}
+The conventions of MAPF matter because variants disagree about which conflicts are forbidden, what agents do at goals, and how costs are aggregated \cite{stern2019}. SWARM forbids simultaneous vertex occupancy and opposing edge traversals. Agents stay at their first goal indefinitely. We measure sum of costs and makespan separately. Optimal multi-robot routing is computationally intractable for several common objectives in general graph formulations \cite{yu2013}. This context motivates studying effective search restrictions. It does not imply a particular growth rate for the four sampled warehouses.
+
+Silver's cooperative pathfinding methods plan in space and time using information about other trajectories \cite{silver2005}. Fixing earlier paths allows the next robot to search a time-expanded graph with only single-agent states. The trade-off is commitment to one ordering and one sequence of route choices. Ma \emph{et al.} show why exploring consistent partial priorities can be useful and analyze limits of prioritized planning \cite{ma2019}. SWARM uses a simpler controlled comparison of four total orders. Its congestion score changes the order before sequential planning.
+
+Sharon \emph{et al.} proposed CBS, which delays coordination decisions until a conflict appears \cite{sharon2015}. A high-level branch forbids one participant's action, while a low-level search finds a path satisfying the new restriction. This separates individual shortest paths from coordination and supports exact optimization when the search finishes. The method can require many constraint-tree nodes as conflicts accumulate. SWARM limits each arrival time and shares a wall-clock deadline across the whole search.
+
+\section{Warehouse Model and Implementation}
+\subsection{Feasibility, Cost, and Conflicts}
+Let $G=(V,E)$ be the explicit notation for the implicit warehouse graph, with $n=|V|$ traversable cells and $m=|E|$ directed cardinal transitions. Every unobstructed pair of cardinal neighbors contributes one transition in each direction, and $m\leq 4n$. Coordinates are zero-based $(x,y)$ and the warehouse array is indexed as $[y,x]$. The $k$ robots have unique identifiers, pairwise distinct starts $s_i$, and pairwise distinct goals $g_i$. Each trajectory $p_i(0),\ldots,p_i(T_i)$ starts at $s_i$ and first reaches $g_i$ at tick $T_i$. An action is a cardinal move or a wait and advances the common clock one tick. For $t>T_i$ extend $p_i(t)=g_i$.
+
+At tick $t$, a vertex conflict occurs if $p_i(t)=p_j(t)$ for $i\ne j$. An edge-swap conflict between ticks $t-1$ and $t$ occurs if $p_i(t-1)=p_j(t)$, $p_j(t-1)=p_i(t)$, and the two endpoints are distinct. A robot may enter a cell that another robot just left when the exchange is not a swap. The resulting model also admits simultaneous cyclic movement when all vertex and swap conditions hold. A bounded plan requires $T_i\leq H$ for every robot.
+\begin{equation}
+ \soc(\paths)=\sum_{i=1}^{k}T_i,\qquad
+ \ms(\paths)=\max_{1\leq i\leq k}T_i .
+\end{equation}
+Travel distance counts cardinal moves. The sum of costs also includes waits before first arrival. Parked robots remain in collision checks without accruing additional cost. This separation is important when comparing routes that use the same physical distance but different amounts of waiting.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{collisions.png}
+\caption{Vertex conflict, opposing-edge swap, and a corridor with a parking pocket. A prime marks the respective goal.}
+\label{fig:conflicts}
+\end{figure}
+
+\subsection{Dataset and Software Boundaries}
+The Moving AI benchmark supplies four warehouse maps, 200 scenario files, and 171,130 valid warehouse assignments in the audited extract \cite{movingai,formats}. Scenario rows contain a map name, dimensions, endpoints, and a reference distance. SWARM preserves file order and validates identity, dimensions, and traversability before planning. The source distance uses a diagonal motion model. SWARM retains this number as metadata and computes its own cardinal cost.
+
+The planner works against validated map and robot objects. A separate validator checks the returned robot identifiers, start and end positions, in-bounds traversability, legal moves, waits, and first-arrival behavior. It then scans time slices with finished paths padded by their goals and reports conflicts. Hash tables record current occupancy and directed moves. A complete valid solution requires $O(k(H+1))$ expected conflict-check time plus a linear scan of explicit route cells. Enumerating $C$ conflict events adds $O(C)$ time and collected storage. The validator and simulator use the same occupancy convention. The simulator replays completed schedules and exposes exact ticks.
+
+\section{Methods, Pseudocode, and Correctness}
+\subsection{Static Searches}
+Algorithm~\ref{alg:bfs} marks each discovered cell when assigning its parent, so later neighbors cannot enqueue it again. At any time the queue contains at most two consecutive distance layers. The induction begins at the start with distance zero. Processing all cells at distance $d$ discovers every previously unseen cell one edge farther away. Consequently, the first parent chain reaching any cell has minimum length. A goal returned on extraction is optimal. Exhausting the queue proves no route exists from the start on the finite grid.
+
+\begin{figure}[t]
+\small
+\begin{algorithmic}[1]
+\STATE Initialize FIFO queue $Q$ with $s$. Mark $s$ discovered.
+\WHILE{$Q$ has an item}
+    \STATE Remove the oldest cell $u$.
+    \IF{$u=g$} \RETURN the path through its parents \ENDIF
+    \FOR{each traversable cardinal neighbor $v$ of $u$}
+        \IF{$v$ is undiscovered}
+            \STATE Mark $v$, set $\operatorname{parent}(v)\gets u$, and enqueue $v$.
+        \ENDIF
+    \ENDFOR
+\ENDWHILE
+\RETURN unreachable
+\end{algorithmic}
+\caption{Algorithm 1. Breadth-first search.}
+\label{alg:bfs}
+\end{figure}
+
+Dijkstra and A* share Algorithm~\ref{alg:heap}. Dijkstra uses $h(v)=0$ and allows nonnegative edge costs. If some smaller path to the next accepted cell existed, its first unsettled vertex would already have been offered by relaxation from a settled predecessor. Nonnegative remaining edge costs make that offer no larger than the smaller path cost, contradicting the heap minimum. Lazy duplicates do not affect the argument because the stale check compares each removed record against the current best known cost.
+
+\begin{figure}[t]
+\small
+\begin{algorithmic}[1]
+\STATE Set $d(s)\gets 0$ and all other labels to $\infty$.
+\STATE Push record $(h(s),0,s)$ into a min-heap.
+\WHILE{the heap has a record}
+    \STATE Pop $(f,b,u)$ in increasing priority, then insertion order.
+    \IF{$b=d(u)$}
+        \IF{$u=g$} \RETURN reconstructed path \ENDIF
+        \FOR{each outgoing edge $(u,v)$ with cost $w(u,v)$}
+            \STATE Let $c=b+w(u,v)$.
+            \IF{$c<d(v)$}
+                \STATE Record $d(v)\gets c$ and $\operatorname{parent}(v)\gets u$.
+                \STATE Push $(c+h(v),c,v)$.
+            \ENDIF
+        \ENDFOR
+    \ENDIF
+\ENDWHILE
+\RETURN unreachable
+\end{algorithmic}
+\caption{Algorithm 2. Lazy-heap Dijkstra and A*. Set $h=0$ for Dijkstra or use Manhattan distance with unit edge costs for A*.}
+\label{alg:heap}
+\end{figure}
+
+A* uses
+\begin{equation}
+h(v)=|x_v-x_g|+|y_v-y_g|.
+\end{equation}
+A legal move costs one and changes one coordinate by one. Therefore $h(u)\leq 1+h(v)$ on every edge. Consistency implies that reduced costs $1+h(v)-h(u)$ are nonnegative. The reduced cost of a prefix to $v$ is its original cost plus $h(v)-h(s)$. This makes ordering by $d(v)+h(v)$ equivalent to Dijkstra ordering on the reduced costs. The first accepted goal is optimal, and the finite search exhausts if it is unreachable. The guarantee uses the unit-cost model for Manhattan guidance. The implementation's optional weighted mode belongs to Dijkstra.
+
+\subsection{Space-Time A* and Goal Parking}
+Space-Time A* replaces a cell with a state $(v,t)$. An edge reaches a neighbor or the same cell one tick later. Existing trajectories reserve vertices at their occupancy ticks and directed edges at their arrival ticks. A candidate edge checks the reverse direction at that same arrival tick to detect swaps. Permanent goal occupancy is stored as the first parked tick. A last-visit map allows the search to reject arrival at a goal with a later reserved visit without explicitly unrolling the future.
+
+Algorithm~\ref{alg:timed} also accepts robot-specific timed bans, used by CBS. A candidate terminal path may park only if its extension at the goal obeys both reservations and any future goal prohibitions, including a forbidden wait edge. The search never extends an unsafe arrival into a route that leaves the goal. Its time-first state representation is why one parent per state suffices. All feasible prefixes ending at $(v,t)$ have equal cost $t$ and agree on every future legality test under fixed restrictions. Manhattan distance remains consistent on moves and on waits, where it stays constant. Pruning $t+h(v)>H$ cannot remove a prefix of a route that arrives by $H$. Thus the first popped parkable goal has minimum arrival time for the fixed restrictions and bounds whenever the search completes before its deadline.
+
+\begin{figure}[t]
+\small
+\begin{algorithmic}[1]
+\STATE Reject a blocked start at tick zero. Push $(s,0)$.
+\WHILE{the heap has a state and the deadline has not expired}
+    \STATE Pop $(u,t)$ by $t+h(u)$, with larger $t$ first on ties.
+    \IF{$u=g$}
+        \IF{$g$ can remain occupied forever from $t$}
+            \RETURN the parent chain
+        \ENDIF
+        \STATE Discard this arrival and continue.
+    \ENDIF
+    \FOR{each cardinal neighbor or wait target $v$}
+        \STATE Let $t'=t+1$.
+        \IF{$(v,t')$ is not discovered and $t'+h(v)\leq H$}
+            \IF{the move and new occupancy obey all restrictions}
+                \STATE Save its parent and push $(v,t')$.
+            \ENDIF
+        \ENDIF
+    \ENDFOR
+\ENDWHILE
+\RETURN the applicable exhausted, horizon, or timeout status
+\end{algorithmic}
+\caption{Algorithm 3. Space-Time A*. Restrictions include both prior-route reservations and robot-specific bans.}
+\label{alg:timed}
+\end{figure}
+
+\subsection{Sequential Prioritized Planning}
+The fixed strategy uses scenario row order. Shortest-first and longest-first compute unit-cost static A* routes and stably order by their lengths. The solver plans sequentially against earlier committed paths, as shown in Algorithm~\ref{alg:priority}. It checks each new path against vertex and reverse-edge reservations, including parked destinations. If the first $j$ paths are legal and mutually compatible, the next route is compatible with all $j$ by construction. Adding its reservations leaves earlier trajectories unchanged, which proves soundness by induction. Independent validation checks the full result before the planner reports success.
+
+The sequential solver is incomplete even when a solution within the same horizon exists. In the corridor of Fig.~\ref{fig:conflicts}, robot A starts at $(2,1)$ and wants to park at $(2,0)$. Robot B must pass that crossing from $(0,0)$ to $(4,0)$. Planning A first makes the necessary crossing unavailable when B reaches it. B can instead go first, pass $(2,0)$ at tick 2, and allow A to park there at tick 3. Section~\ref{sec:results} reports the implemented strategies on the same instance. Because reservations are committed in sequence, neither local earliest arrival nor final feasibility guarantees a globally minimum sum of costs.
+
+\begin{figure}[t]
+\small
+\begin{algorithmic}[1]
+\STATE Choose a stable total order of the robots.
+\STATE Initialize empty reservations $R$ and path set $\paths$.
+\FOR{each robot $i$ in the chosen order}
+    \STATE Find an earliest path using Algorithm~\ref{alg:timed} with $R$.
+    \IF{the search fails or the shared deadline expires}
+        \RETURN the applicable status
+    \ENDIF
+    \STATE Add the route to $\paths$ and reserve its vertices and moves.
+    \STATE Reserve its goal from first arrival onward.
+\ENDFOR
+\STATE Independently validate the synchronized paths.
+\RETURN $\paths$ on success
+\end{algorithmic}
+\caption{Algorithm 4. Prioritized multi-agent planning. Only the order changes across the four priority strategies.}
+\label{alg:priority}
+\end{figure}
+
+\subsection{Congestion-Aware Priority}
+For robot $i$, let $P_i$ be its preliminary static A* path, $q_i=|P_i|$ its number of explicit cells, $d_i=q_i-1$ its unit travel cost, and $d_{\max}=\max_i d_i$. Let $a(v)$ count preliminary paths visiting cell $v$. The algorithm counts risky ticks $r_i$ by taking the union of times where another path shares $i$'s vertex or traverses the opposite edge. Counts use explicit path visits and moves as returned by static A*. Since a shortest positive-cost static path is simple, counting visits and counting paths through a cell agree. The four terms are
+\begin{align}
+D_i &= \frac{d_i}{\max(1,d_{\max})}, &
+O_i &= \frac{\sum_{v\in P_i}(a(v)-1)}{q_i\max(1,k-1)},\\
+B_i &= \frac{|\{v\in P_i:\deg(v)\leq 2\}|}{q_i}, &
+C_i &= \frac{r_i}{q_i}.
+\end{align}
+SWARM sorts by decreasing score $D_i+2O_i+B_i+2C_i$ with default weights. Equal scores prefer longer preliminary routes and then the input order. Degree at most two is a local proxy for restricted movement; certain important crossings have higher degree. The predicted-conflict term does not extend preliminary routes beyond first arrival, while the actual feasibility checks always impose parked occupancy. Both distinctions affect what the score can predict.
+
+\begin{figure}[t]
+\small
+\begin{algorithmic}[1]
+\STATE Compute one static A* route $P_i$ per robot.
+\STATE Count visits by cell, by cell and tick, and by directed edge and arrival tick.
+\FOR{each preliminary route $P_i$}
+    \STATE Count unique risky ticks and compute $D_i,O_i,B_i,C_i$.
+    \STATE Score $i$ using the four weights.
+\ENDFOR
+\STATE Stably sort by descending score, then descending $d_i$.
+\RETURN Algorithm~\ref{alg:priority} with the selected order
+\end{algorithmic}
+\caption{Algorithm 5. Congestion-aware ordering and reservation-based planning.}
+\label{alg:congestion}
+\end{figure}
+
+The score favors combinations of travel demand, shared floor cells, local bottlenecks, and concurrent conflicts. It can change which robot encounters a restriction without changing what constitutes a legal route. Algorithm~\ref{alg:priority}'s reservation invariant and the independent validation step apply to Algorithm~\ref{alg:congestion}. A different order can improve feasibility in a specific instance but does not imply an improvement in either expected runtime or fleet cost.
+
+\subsection{Conflict-Based Search}
+CBS starts with one individually earliest path per robot and an empty high-level constraint set. Each node stores independent shortest paths subject to its constraints and a key equal to their sum of costs. The high-level heap uses increasing key order. At a vertex conflict, the two children respectively ban robot $i$ and robot $j$ from the contested cell at the conflicting tick. At a swap, the children respectively ban their directed moves at the corresponding arrival tick. A child copies the parent paths and replans only its constrained robot. An exact constraint-set cache prevents repeated high-level work. No node is returned before the selected paths pass the final validator.
+
+\begin{figure}[t]
+\small
+\begin{algorithmic}[1]
+\STATE Construct the root using Algorithm~\ref{alg:timed} for each robot.
+\STATE Push the root into a heap ordered by sum of costs.
+\WHILE{the heap has a node and time remains}
+    \STATE Pop the minimum-cost node $N$.
+    \STATE Find its first synchronized conflict.
+    \IF{none is found}
+        \STATE Independently validate the node's paths.
+        \RETURN the paths
+    \ENDIF
+    \FOR{each of the two participants in the conflict}
+        \STATE Add that participant's ban to $N$'s constraints.
+        \IF{the new constraint set has not been seen}
+            \STATE Replan that robot with its complete set of bans.
+            \IF{a legal route is found}
+                \STATE Replace only that route and push the new node.
+            \ENDIF
+        \ENDIF
+    \ENDFOR
+\ENDWHILE
+\RETURN the applicable exhausted, horizon, or timeout status
+\end{algorithmic}
+\caption{Algorithm 6. Bounded Conflict-Based Search. Each branch forbids one participant's conflicting action. A low-level timeout terminates the search.}
+\label{alg:cbs}
+\end{figure}
+
+Any conflict-free plan satisfying a parent node must avoid at least one of the two conflicting actions. The split therefore retains every such plan in at least one child. The sum of individually earliest arrival times lower-bounds every joint solution satisfying that node's constraints. By induction on the active frontier, every feasible alternative not yet returned has a matching node or descendant with no larger bound than its cost. Exact constraint-set deduplication preserves this coverage because duplicate sets define the same feasible plans and each provides the same independent lower bound. If the popped node is conflict-free, its lower bound is achievable. Any strictly cheaper solution would require an unprocessed node with a smaller key, contradicting extraction order.
+
+Algorithm~\ref{alg:cbs} is consequently optimal within $H$ if it returns a solution. An unrestricted solution strictly cheaper than a returned cost at most $H$ would have every arrival before $H$ because all arrival times are nonnegative integers. Such a solution would have been covered by the bounded search. For a returned cost above $H$, optimality is certified only among plans with all arrivals within $H$. A timeout yields no certificate, and horizon exhaustion cannot establish unrestricted infeasibility.
+
+\section{Time and Space Complexity}
+Use $n,m,k,H$ as defined above and assume expected constant-time dictionary operations. Let $\states=(H+1)n$ bound the number of time states and $\trans=H(m+n)$ bound the number of candidate transitions including waits. Define $\staticcost=(m+1)\log(m+2)+n$, and $\lowcost=\states\log(\states+2)+\trans$. Let $q$ denote the count of explicit low-level bans, and let $L=\sum_i|P_i|$ for preliminary routes. Storage bounds below include retained search data and output paths, but exclude the shared grid unless specified.
+
+\begin{table*}[t]
+\centering
+\caption{Expected Worst-Case Time and Space Bounds for the Implemented Data Structures}
+\label{tab:complexity}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Method & Time & Space \\
+\midrule
+BFS & $O(n+m)$ & $O(n)$ \\
+Dijkstra or Manhattan A* with lazy heap & $O(\staticcost)$ & $O(n+m)$ \\
+One Space-Time A* search & $O(\lowcost+q)$ & $O(\states)$ plus supplied restrictions \\
+Fixed-priority fleet planning & $O(k\lowcost+k(H+1))$ & $O(\states+k(H+1))$ \\
+Shortest- or longest-first & $O(k\lowcost+k\staticcost+k\log k+k(H+1))$ & $O(\states+n+m+k+L+k(H+1))$ \\
+Congestion-aware priority & $O(k\lowcost+k\staticcost+L+k\log k+k(H+1))$ & $O(\states+n+m+k+L+k(H+1))$ \\
+CBS with $N$ generated constraint-tree nodes & $O(k\lowcost+N(\lowcost+Q+k(H+1)+\log(N+1)))$ & $O(N(Q+k(H+1))+\states)$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Static and Time-Expanded Search}
+BFS scans each discovered vertex and outgoing edge at most once. Its queue, parents, and accepted-state sequence are linear in the reached component. Dijkstra and consistent A* settle a vertex after its current minimum is popped. Each examined outgoing edge may improve a target once per relaxation, giving at most $O(m+1)$ insertions including the start. Heap operations cost $O(\log(m+2))$, and stale records account for up to $O(m+1)$ stored entries. The warehouse's bounded degree simplifies the heap bounds to $O(n\log(n+2))$ time and $O(n)$ space. The abstract bound is compatible with early termination when the goal is near or heuristic guidance is strong.
+
+Every accepted Space-Time A* state is unique because the cost of any of its prefixes is its tick. Therefore there are at most $\states$ heap insertions and pops, even where multiple routes reach the same state. Enumerating neighbors and waiting costs $O(\trans)$ aggregated, assuming expected constant-time occupancy and ban checks. The implementation scans $q$ individual bans once to determine the last prohibited goal tick. Parents, discovered states, and the frontier occupy $O(\states)$ space, in addition to reservation and ban storage. A dense representation of the time-expanded graph is unnecessary.
+
+\subsection{Sequential Orderings}
+The fixed method makes at most $k$ calls to the timed search and holds the $O(k(H+1))$ reservations and paths. Its failure diagnosis may make an additional static A* call to distinguish static disconnection from a failed order. This call is bounded by the displayed fleet term on the bounded-degree warehouse graph. The search workspace is reused between successive robots. Successful validation adds a synchronized scan through the last arrival. Time is governed by how many states the restrictive reservations actually allow or force the planner to explore.
+
+Distance sorting adds up to $k$ static routes, a stable $O(k\log k)$ sort, and storage for $L$ cells. Congestion ranking builds sparse visit, scheduled-vertex, and directed-edge counts and scans the routes again. Degree computation tests at most four neighbors per visited cell. Expected scoring time after the preliminary paths is $O(L+k\log k)$, and ranking storage is $O(L+k)$. Path estimation in either sorted variant can consume part of the same 0.45-s planning budget used by the timed search. A scoring pass with a favorable asymptotic bound can still matter near a fixed deadline.
+
+\subsection{Conflict-Tree Search}
+The bounded set of possible agent-specific rule identities has size
+\begin{equation}
+Q=O\big(k[(H+1)n+Hm]\big).
+\end{equation}
+Vertex bans identify a robot, cell, and tick. Swap bans identify a robot, directed edge, and arrival tick. The high-level search may generate exponentially many of the distinct subsets of this universe. For $N$ generated nodes, the root costs $O(k\lowcost)$. Each processed nonroot node entails at most one low-level search to construct it. Copying, filtering, and hashing rules costs $O(Q)$ per generated candidate. A conflict scan until the first event costs at most $O(k(H+1))$ expected, and priority-queue operations add $O(\log(N+1))$. Each queued or seen item can retain up to $O(Q+k(H+1))$ rule and route data under a conservative analysis. Some paths are reused across siblings, which can reduce actual allocation.
+
+Treating $N$ as a parameter gives the implementation-dependent summary in Table~\ref{tab:complexity}. A cost ceiling or deadline can reduce observed work, while increases in $k$ and $H$ enlarge the rule universe. The bound is not a claim that the small measured CBS cases approach its worst case.
+
+\section{Experimental Method}
+\subsection{Static Benchmark and Test Fixtures}
+The two fixed single-robot assignments were selected from different maps and scenario families. Case A uses Random file 1, row 1, on \texttt{warehouse-10-20-10-2-1}, with endpoints $(143,57)$ and $(10,16)$. Case B uses Even file 25, row 100, on \texttt{warehouse-20-40-10-2-2}, with endpoints $(72,61)$ and $(69,145)$. Algorithms run on the same assignment and unit costs. Static elapsed time is the median over 11 untraced search repetitions. Python peak allocation is measured separately. The route validator confirms the cost agreement before timing.
+
+The static measurements used Windows 11, an Intel Core i7-13650HX, and Python 3.13.7. The archived fleet results do not record the processor, available memory, or background load. The trials used a common measurement protocol, but absolute timing comparisons are specific to the archive.
+
+Three small test floors support interpretation of the larger runs. The crossing fixture has two length-two routes through the same middle cell. The two-cell swap fixture has no spare vertex. The corridor fixture has a side pocket and a goal at the main crossing. The tests use an eight-tick horizon and a two-second deadline. Their explicit trajectories permit independent checks of simultaneous occupancy, swaps, and time-dependent blockage by a parked robot.
+
+\subsection{Fleet Workloads and Search Budgets}
+Table~\ref{tab:workloads} defines the suites. The two benchmark families are Random and Even. For each family and warehouse, seeds 17 and 42 select file numbers, then each run takes the first $k$ assignments of the chosen file. The smallest and largest warehouses cover $k\in\{1,5,10,20,30,50,100\}$. The remaining two cover $k\in\{5,20\}$. This gives 72 distinct warehouse cases and 576 attempts with two repetitions and four priorities.
+
+\begin{table}[t]
+\centering
+\caption{Fleet Workload Structure and Limits}
+\label{tab:workloads}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Workload & Cases & Planners & Attempts & $H$ \\
+\midrule
+Moving AI warehouse & 72 & 4 & 576 & 650 \\
+Obstacle density & 6 & 4 & 48 & 650 \\
+Dispersed vs.\ gate & 4 & 4 & 32 & 650 \\
+\midrule
+All reference workloads & 82 & 4 & 656 & 650 \\
+Small gated CBS suite & 6 & 5 & 60 & 35 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The obstacle-density suite uses a $14\times12$ floor and 20 robots, with seed-matched endpoints and a nested obstacle selection. The tested counts correspond to about 0\%, 10.1\%, and 22.0\% density. The separate congestion suite uses a $17\times11$ floor and ten robots with starts and goals at opposite sides. One condition disperses obstacles and the other creates a wall with a single gate while holding obstacle count and endpoints fixed. The independent small CBS suite uses a $7\times5$ gated floor and 2--4 robots. It compares CBS and the same four priorities on six seeded cases. The reference and small suites share a 0.45-s deadline but are evaluated separately because their horizons, layouts, and robot-count ranges differ.
+
+\begin{table}[t]
+\centering
+\caption{Warehouse Dimensions and Traversable Cells}
+\label{tab:maps}
+\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Warehouse ID suffix & Size & Traversable & Blocked\\
+\midrule
+\texttt{10-20-10-2-1} & $161\times63$ & 5,699 & 4,444\\
+\texttt{10-20-10-2-2} & $170\times84$ & 9,776 & 4,504\\
+\texttt{20-40-10-2-1} & $321\times123$ & 22,599 & 16,884\\
+\texttt{20-40-10-2-2} & $340\times164$ & 38,756 & 17,004\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Measurement and Analysis Rules}
+For fleet trials the scheduler rotates planner order across cases and repetitions. An untraced wall-clock measurement using \texttt{perf\_counter\_ns} includes planning, any preliminary ordering work, and final validation. Loading the warehouse and extracting motion metrics are outside the interval. Python allocation is measured through \texttt{tracemalloc} in a separate run with a bounded extra profiling budget \cite{tracemalloc}. The peak is retained only when the profiling pass reproduces the same plan. Peak allocation summaries therefore have differing denominators. A traced Python allocation is not a resident process memory measurement.
+
+A success is a complete validated plan. A timeout records the budget limit, and a horizon cutoff records the configured maximum arrival tick. An unsuccessful priority order can give neither a route nor evidence that a different order would fail. Results with no complete valid motion retain their status and elapsed time and are omitted from comparisons of route quality. Timing medians include timeouts and characterize observed duration under the cap. They cannot be extrapolated to unconstrained solve time.
+
+We pair strategies by suite, case identifier, repetition, and common budget. We report outcome counts for all attempts, solution quality for runs where every compared strategy returned a valid plan, and the memory denominator separately. We distinguish a distinct seeded case from repeated timing observations on that case. Repetitions on the same routes and seeds do not supply additional independent evidence about the space of real warehouses.
+
+\section{Experimental Results}
+\label{sec:results}
+\subsection{Static Search}
+Table~\ref{tab:static} gives medians over eleven runs for each selected assignment and search. All algorithms agreed on the optimal cost. On the first assignment, A* accepted 2,778 states, 48.5\% fewer than BFS or Dijkstra. On the second, it accepted 259 states, a 97.5\% reduction. Dijkstra accepted the same number of states as BFS in both examples and took longer under the measured setup. A* had lower median elapsed time than BFS on both assignments. Its peak Python allocation exceeded BFS by about 1.3\% on the first assignment and was far lower on the second. Route geometry, tie breaking, and data-structure overhead all affect these measurements. The two assignments do not estimate the average reduction over the full dataset.
+
+\begin{table}[t]
+\centering
+\caption{Static Search on Two Warehouse Assignments}
+\label{tab:static}
+\footnotesize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Case & Solver & Cost & Accepted & Time (ms) & KiB\\
+\midrule
+A & BFS & 174 & 5,390 & 10.35 & 421.71\\
+A & Dijkstra & 174 & 5,390 & 14.48 & 565.56\\
+A & A* & 174 & 2,778 & 7.44 & 427.03\\
+\midrule
+B & BFS & 89 & 10,281 & 20.55 & 918.31\\
+B & Dijkstra & 89 & 10,281 & 30.52 & 1,210.66\\
+B & A* & 89 & 259 & 0.92 & 49.28\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deterministic Conflict Fixtures}
+In the crossing fixture, independently planned paths generate one vertex conflict. Fixed priority returns a validated schedule with sum of costs 5, makespan 3, and one wait. On the two-cell aisle, independent routes generate an edge swap. There is no legal first action that lets the agents exchange positions. The bounded CBS run reaches the horizon limit in this fixture. The impossibility follows from the available moves in this graph.
+
+In the corridor and pocket fixture, the first agent approaches a goal on the second agent's only through-route. Planning the shorter route first blocks passage after arrival. Fixed and shortest-first reach the horizon limit. Longest-first, congestion-aware, and CBS produce valid schedules with sum of costs 7, made up of five moves and two waits, and makespan 4. CBS expands three high-level nodes. This supplies a witness to the dependence on priority order.
+
+\subsection{Reference Fleet Outcomes}
+The reference data contain 82 seeded cases and 164 case-repetition pairs. Each of the four planners attempted all pairs. Of 656 attempts, 470 yielded validated schedules and 186 reached the time budget. Shortest-first had the highest observed solve rate at 86.6\%, followed by fixed at 73.2\% and the other two variants at 63.4\%. In the paired comparison, shortest-first solved 28 repetitions that fixed missed, while fixed solved six that shortest-first missed. Longest-first and congestion-aware solved no repetitions that fixed missed. Each missed 16 repetitions that fixed solved.
+
+\begin{table}[t]
+\centering
+\caption{Reference Outcomes and Resource Measurements}
+\label{tab:reference-results}
+\footnotesize
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Priority & Solved & Timed out & ms & KiB & $n_{\mathrm{mem}}$\\
+\midrule
+Fixed & 120 & 44 & 15.24 & 248.50 & 114\\
+Shortest & 142 & 22 & 67.46 & 784.63 & 138\\
+Longest & 104 & 60 & 119.47 & 531.18 & 104\\
+Congestion & 104 & 60 & 121.33 & 525.99 & 102\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\raggedright \scriptsize There are 164 attempts per row. Elapsed-time medians include every attempt. Allocation medians use the $n_{\mathrm{mem}}$ comparable profiling runs.
+\end{table}
+
+Table~\ref{tab:reference-results} shows that fixed ordering had the lowest elapsed-time median under the shared deadline. Shortest-first solved the most cases and had the largest observed median allocation among comparable profiling runs. That allocation reflects both the size of the cases it solved and the planner's preprocessing and reservations.
+
+\subsection{Scale, Scenario Family, and Aisle Geometry}
+Fig.~\ref{fig:scale} focuses on the smallest and largest warehouses. Every priority solved all 16 attempts per priority at 1, 5, and 10 robots. At 20 robots, the fixed, shortest, longest, and congestion variants solved 12, 14, 10, and 10 attempts, respectively. At 50 robots the counts were 4, 8, 0, and 0. At 100 robots shortest-first solved 8 of 16 and the other variants timed out on all 16. These outcomes combine both scenario families and both maps under the shared deadline.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.83\textwidth]{scaling.png}
+\caption{Solve rate and median elapsed time by fleet size, pooled across the smallest and largest sampled warehouse maps. Elapsed time includes timeouts.}
+\label{fig:scale}
+\end{figure*}
+
+Among the 576 warehouse attempts, the Random family accounted for 210 successful runs out of 288, compared with 180 out of 288 for Even. This is a descriptive comparison of the selected scenario rows and seeds. It combines the effects of endpoint layout, initial route lengths, and the planner budget.
+
+All 80 synthetic control attempts solved. In the density test the median sum of costs across strategies rose from 199 to 202 and then 207 as obstacle density increased. In the same-density geometry control, the single-gate arrangement raised the median sum of costs from 160 to 195, median waits from 6 to 9.5, accepted space-time states from 906.5 to 2,144, and elapsed time from 3.17 to 6.83~ms. The gate concentrates otherwise separate routes into one shared passage.
+
+\subsection{Matched Solution Quality}
+All four priorities solved the same 104 case repetitions, corresponding to 52 distinct seeded cases. Table~\ref{tab:matched} compares the alternatives with fixed order on exactly that set. Shortest-first reduced cost on 26 repetitions and increased cost on two. Congestion-aware reduced cost on four, tied on 70, and increased cost on 30. All three alternatives had zero median paired difference.
+
+\begin{table}[t]
+\centering
+\caption{Paired Sum-of-Costs Comparison Against Fixed Order}
+\label{tab:matched}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Priority & Lower & Equal & Higher & Difference range\\
+\midrule
+Shortest & 26 & 76 & 2 & $[-85,4]$\\
+Longest & 2 & 74 & 28 & $[-4,84]$\\
+Congestion & 4 & 70 & 30 & $[-4,84]$\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\raggedright \scriptsize Differences are alternative minus fixed on the 104 repetitions solved by all four priorities.
+\end{table}
+
+Fixed, shortest, longest, and congestion have marginal median costs of 640, 621, 674.5, and 674.5, respectively, on this common subset. Their median travel distances are 640, 621, 656, and 661. All four have a median makespan of 170.5 ticks and a median wait count of zero. A change in the median across the subset need not imply a similar change within a typical paired instance.
+
+\subsection{Bounded CBS on Small Fleets}
+The small gated suite contains six seeded cases, two repetitions each, and five methods. All 60 attempts solved. The 12 CBS attempts had median elapsed time 1.66~ms and median traced peak allocation 10.11~KiB. The corresponding fixed-order medians were 0.21~ms and 6.86~KiB. The largest CBS high-level expansion count was 357. All five methods had median sum of costs 24. Longest-first exceeded the CBS cost by three ticks on two paired repetitions. Every other prioritized result tied CBS on its matched repetition, as shown in Fig.~\ref{fig:cbs-results}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{cbs-results.png}
+\caption{Median elapsed time and paired cost differences in the small gated suite. Each priority is compared with CBS on the same case and repetition.}
+\label{fig:cbs-results}
+\end{figure}
+
+An exhaustive joint-state oracle separately checks two robots on a $2\times2$ grid. Across 144 ordered start-goal configurations the CBS test agrees on feasibility and optimal cost within the tested horizon. The oracle exercises parked goals and swaps independently of the priority planner.
+
+\section{Validity and Reproducibility}
+The benchmark covers two seeds, four warehouse maps, and one deadline per suite. Repetitions characterize measurement variability on the selected cases. The congestion ranking uses one representative path per agent and predicts encounters before scheduling. The effects of individual score terms were not measured. Peak allocations are conditional on reproducible profiling runs.
+
+SWARM models robots as synchronous point agents. Larger footprints, turning dynamics, continuous motion, dynamic obstacles, one-way rules, and uncertainty require additional constraints. The large-fleet experiment compares priority policies. The bounded optimal CBS comparison applies to the separate small-fleet suite.
+
+The project retains the trial CSVs in \texttt{results/}, single-agent measurements in \texttt{report\_assets/}, and the independent fixtures in the test suite. The module \texttt{experiments.benchmark} accepts \texttt{--suite reference --trials 2} and \texttt{--suite cbs --trials 2}. Use a distinct \texttt{--output} CSV for each rerun to preserve the archive. The script \path{report_assets/generate_figures.py} generates the paper's plots from the archived CSVs. Running \texttt{python -m pytest -q} exercises the solvers, validator, benchmark controls, and app workflows. The local Streamlit app replays validated schedules and shows recorded outcomes. Wall-clock measurements from a rerun depend on the host and current system load.
+
+\section{Conclusion}
+Manhattan A* reduced accepted states on both static assignments while retaining optimal costs. Shortest-first obtained the highest reference solve count, and fixed order had the lowest median elapsed time under the shared deadline. The controlled fixtures show that parking and aisle geometry affect feasibility and planning effort. In the small CBS suite, most priority runs matched the bounded optimum. The correctness and complexity results explain the scope of these comparisons in terms of the horizon, restrictions, and explored constraint-tree nodes.
+
+\begin{thebibliography}{12}
+\bibitem{wurman2008} P. R. Wurman, R. D'Andrea, and M. Mountz, \textquotedblleft Coordinating hundreds of cooperative, autonomous vehicles in warehouses,\textquotedblright{} \emph{AI Mag.}, vol. 29, no. 1, pp. 9--19, 2008, doi: 10.1609/aimag.v29i1.2082.
+\bibitem{clrs2022} T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, \emph{Introduction to Algorithms}, 4th ed. Cambridge, MA, USA: MIT Press, 2022, sec. 20.2.
+\bibitem{dijkstra1959} E. W. Dijkstra, \textquotedblleft A note on two problems in connexion with graphs,\textquotedblright{} \emph{Numer. Math.}, vol. 1, pp. 269--271, 1959, doi: 10.1007/BF01386390.
+\bibitem{hart1968} P. E. Hart, N. J. Nilsson, and B. Raphael, \textquotedblleft A formal basis for the heuristic determination of minimum cost paths,\textquotedblright{} \emph{IEEE Trans. Syst. Sci. Cybern.}, vol. 4, no. 2, pp. 100--107, 1968, doi: 10.1109/TSSC.1968.300136.
+\bibitem{stern2019} R. Stern \emph{et al.}, \textquotedblleft Multi-agent pathfinding: Definitions, variants, and benchmarks,\textquotedblright{} in \emph{Proc. Int. Symp. Combinatorial Search}, 2019, pp. 151--158, doi: 10.1609/socs.v10i1.18510.
+\bibitem{yu2013} J. Yu and S. M. LaValle, \textquotedblleft Structure and intractability of optimal multi-robot path planning on graphs,\textquotedblright{} in \emph{Proc. AAAI Conf. Artif. Intell.}, 2013, pp. 1443--1449, doi: 10.1609/aaai.v27i1.8541.
+\bibitem{silver2005} D. Silver, \textquotedblleft Cooperative pathfinding,\textquotedblright{} in \emph{Proc. AAAI Conf. Artif. Intell. Interact. Digit. Entertainment}, 2005, pp. 117--122, doi: 10.1609/aiide.v1i1.18726.
+\bibitem{ma2019} H. Ma, D. Harabor, P. J. Stuckey, J. Li, and S. Koenig, \textquotedblleft Searching with consistent prioritization for multi-agent path finding,\textquotedblright{} in \emph{Proc. AAAI Conf. Artif. Intell.}, 2019, pp. 7643--7650, doi: 10.1609/aaai.v33i01.33017643.
+\bibitem{sharon2015} G. Sharon, R. Stern, A. Felner, and N. R. Sturtevant, \textquotedblleft Conflict-based search for optimal multi-agent pathfinding,\textquotedblright{} \emph{Artif. Intell.}, vol. 219, pp. 40--66, 2015, doi: 10.1016/j.artint.2014.11.006.
+\bibitem{movingai} Moving AI Lab, \textquotedblleft Multi-agent pathfinding benchmarks.\textquotedblright{} [Online]. Available: \url{https://movingai.com/benchmarks/mapf.html}
+\bibitem{formats} Moving AI Lab, \textquotedblleft Benchmarks file formats.\textquotedblright{} [Online]. Available: \url{https://movingai.com/benchmarks/formats.html}
+\bibitem{tracemalloc} Python Software Foundation, \textquotedblleft tracemalloc: Trace memory allocations.\textquotedblright{} [Online]. Available: \url{https://docs.python.org/3.13/library/tracemalloc.html}
+\end{thebibliography}
+\end{document}
