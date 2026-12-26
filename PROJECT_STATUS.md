@@ -1,10 +1,12 @@
 # SWARM project status
 
-## GitHub and Streamlit deployment preparation
+## GitHub and Streamlit deployment
 
 `app.py` prepares the bundled Moving AI files on the first run of a fresh checkout. `requirements.txt` declares Pillow, `.gitignore` excludes local secrets and temporary files, and `README.md` documents Community Cloud setup and the benchmark license. The Git snapshot includes the source ZIPs, the final IEEE report and LaTeX source, and the revised demo MP4.
 
-The test suite passed **114 tests**. A fresh checkout of the staged files began without the extracted benchmark data. Its Streamlit smoke test extracted all **1,683 files**, opened Dataset Explorer, and planned a fleet in Live Simulation. Publishing and cloud deployment require account authorization.
+The test suite passed **114 tests**. A fresh checkout of the staged files began without the extracted benchmark data. Its Streamlit smoke test extracted all **1,683 files**, opened Dataset Explorer, and planned a fleet in Live Simulation.
+
+Published the verified snapshot to the [private SWARM GitHub repository](https://github.com/chaudhryibrahimak47/SWARM) on `main`, then deployed `app.py` on [Streamlit Community Cloud](https://swarm-warehouse.streamlit.app/) with Python 3.13. The live overview displayed five warehouse layouts, 200 benchmark scenarios, and 716 recorded trials. The hosted Dataset Explorer displayed benchmark assignments, and Live Simulation produced a collision-free plan for five robots. The app is public with the project's approval. A fresh signed-out session followed Streamlit’s automatic redirects and reached the app shell with HTTP 200 without a sign-in prompt.
 
 ## Workspace cleanup
 

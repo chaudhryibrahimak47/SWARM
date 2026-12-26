@@ -1,6 +1,8 @@
 # SWARM
 
-**Smart Warehouse Algorithm for Robot Mobility** is a Design and Analysis of Algorithms project for Air University, Islamabad. The local app compares pathfinding and multi-agent coordination strategies on warehouse grids, replays synchronized robot routes, and displays reproducible benchmark results.
+**Smart Warehouse Algorithm for Robot Mobility** is a Design and Analysis of Algorithms project for Air University, Islamabad. The app compares pathfinding and multi-agent coordination strategies on warehouse grids, replays synchronized robot routes, and displays reproducible benchmark results.
+
+[Open SWARM on Streamlit Community Cloud](https://swarm-warehouse.streamlit.app/)
 
 ## Run on Windows
 
